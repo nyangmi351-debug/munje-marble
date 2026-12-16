@@ -64,7 +64,8 @@ export const TYPE_NAME = { ox: 'OX 퀴즈', short: '단답형', blank: '빈칸 �
 export function buildCells(nStudents, rand = Math.random) {
   const specials = 5;
   let gold = 4;
-  while ((nStudents + EMPTY_ISLANDS + specials + gold) % 4) gold++;
+  // 칸 수를 4로 나눈 나머지가 2가 되게: 4줄 + 왼쪽 세로 길 2칸(황금열쇠 1, 기부 1)
+  while ((nStudents + EMPTY_ISLANDS + specials + gold) % 4 !== 2) gold++;
   const C = nStudents + EMPTY_ISLANDS + specials + gold;
   const cells = new Array(C).fill(null);
   cells[0] = 'start';
@@ -73,18 +74,24 @@ export function buildCells(nStudents, rand = Math.random) {
   cells[Math.round(3 * C / 4)] = 'world';
   cells[C - 1] = 'donate';
   // 왼쪽 세로 길에는 건물이 없는 칸(기부, 황금열쇠)만 둬서 높은 건물이 겹치지 않게
-  const L = C - Math.floor((C - 3) / 4) * 4;
+  const L = C - Math.floor((C - 2) / 4) * 4;
   let laneGold = 0;
   for (let k = 2; k <= L && laneGold < gold; k++) { if (!cells[C - k]) { cells[C - k] = 'gold'; laneGold++; } }
   const rest = gold - laneGold, span = C - L;
+  // 나머지 황금열쇠는 4줄에 고르게 흩어 놓아요 (황금열쇠끼리 붙지 않게)
+  const nearGold = i => cells[(i + 1) % C] === 'gold' || cells[(i - 1 + C) % C] === 'gold';
   for (let k = 0; k < rest; k++) {
-    let p = Math.round(span * (k + 0.55) / rest);
-    let d = 0;
-    while (true) {
-      const a = (p + d) % C, b = (p - d + C) % C;
-      if (!cells[a]) { cells[a] = 'gold'; break; }
-      if (!cells[b]) { cells[b] = 'gold'; break; }
-      d++;
+    const p = Math.round(span * (k + 0.5) / rest);
+    let placed = false;
+    for (const strict of [true, false]) {
+      for (let d = 0; d < C && !placed; d++) {
+        for (const a of [p + d, p - d]) {
+          if (a < 1 || a >= span || cells[a]) continue;
+          if (strict && nearGold(a)) continue;
+          cells[a] = 'gold'; placed = true; break;
+        }
+      }
+      if (placed) break;
     }
   }
   for (let i = 0; i < C; i++) if (!cells[i]) cells[i] = 'island';
@@ -93,9 +100,9 @@ export function buildCells(nStudents, rand = Math.random) {
 
 export function layout(C) {
   const rows = 4;
-  let L = 3;
-  let R = Math.floor((C - L) / rows);
-  L = C - R * rows;
+  // 새 게임판은 세로 길이 2칸, 예전에 만든 게임판은 4칸 그대로 그려요
+  const R = Math.floor((C - 2) / rows);
+  const L = C - R * rows;
   const RY = [190, 338, 486, 634];
   const x0 = 205, x1 = 1185;
   const step = R > 1 ? Math.min(95, (x1 - x0) / (R - 1)) : 95;
