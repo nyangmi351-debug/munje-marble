@@ -217,6 +217,8 @@ function lobbyScreen() {
 }
 
 /* ───────── 게임 화면 ───────── */
+const AUTO_ROLL = 10000; // 이 시간 안에 안 굴리면 자동으로 굴려요 (ms)
+let autoLeft = null, autoLast = 0, autoSec = 0;
 let board, busy = false, warned = false, lastNoticeKey = '', lastCash = null, lastPot = null;
 const G = () => S.game || {};
 const ME = () => (G().players || {})[sid] || {};
@@ -246,6 +248,8 @@ function gameScreen() {
   screenUnsub.push(listen(`${base}/game`, v => { S.game = v || {}; drawGame(); }));
   screenUnsub.push(listen(`${base}/game/notices/${sid}`, v => drawNotices(v || {})));
   const t = setInterval(tick, 500); screenUnsub.push(() => clearInterval(t));
+  const t2 = setInterval(refreshRoll, 200); screenUnsub.push(() => clearInterval(t2));
+  autoLeft = null;
   onDataHook = drawGame;
 }
 
@@ -324,8 +328,20 @@ function refreshRoll() {
   const b = $('#roll'); if (!b) return;
   const me = ME();
   const wait = (me.pauseUntil || 0) - Date.now();
-  b.disabled = !canRoll();
-  b.textContent = wait > 0 ? `${Math.ceil(wait / 1000)}초 쉬어요` : me.world ? '칸 고르기' : me.jail ? '탈출 시도' : '주사위 굴리기';
+  const can = canRoll();
+  b.disabled = !can;
+  const label = wait > 0 ? `${Math.ceil(wait / 1000)}초 쉬어요` : me.world ? '칸 고르기' : me.jail ? '탈출 시도' : '주사위 굴리기';
+  // 자동 굴리기: 굴릴 수 있게 된 뒤 10초가 지나면 저절로 굴려요 (세계일주 칸 고르기는 제외)
+  const auto = can && !me.world;
+  if (!auto) { autoLeft = null; autoSec = 0; b.textContent = label; b.classList.remove('autowarn'); return; }
+  const now = performance.now();
+  if (autoLeft === null) { autoLeft = AUTO_ROLL; autoLast = now; }
+  autoLeft -= now - autoLast; autoLast = now;
+  const sec = Math.max(0, Math.ceil(autoLeft / 1000));
+  b.innerHTML = `${label} <span class="autosec">${sec}</span>`;
+  b.classList.toggle('autowarn', sec <= 3);
+  if (sec !== autoSec) { autoSec = sec; if (sec <= 3 && sec > 0) play('tick'); }
+  if (autoLeft <= 0) { autoLeft = null; toast('시간이 지나서 자동으로 굴렸어요'); turn(); }
 }
 
 const P = path => `${base}/game/players/${sid}/${path}`;

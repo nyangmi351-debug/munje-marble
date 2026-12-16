@@ -246,3 +246,7 @@ table.list td{padding:8px 10px;border-top:1px solid #E3EAF0;font-weight:700;font
 .qtimer.warn b{color:var(--red);animation:qpulse 1s ease-in-out infinite}
 .qtimer.stop .bar{background:#ADB5BD}
 @keyframes qpulse{50%{transform:scale(1.2)}}
+
+/* 자동 굴리기 남은 초 */
+.rollbtn .autosec{display:inline-block;min-width:40px;margin-left:8px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.85);color:var(--navy);font-size:22px;vertical-align:middle}
+.rollbtn.autowarn .autosec{background:#fff;color:var(--red);animation:qpulse .5s ease-in-out infinite}
