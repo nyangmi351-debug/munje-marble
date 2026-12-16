@@ -518,11 +518,40 @@ async function pickOther(exclude = sid) {
 async function solve(pick, head, extraTop = '') {
   const { q, qid, author } = pick;
   const img = q.img ? await read(`${base}/qimages/${qid}`) : null;
-  let st;
-  const ans = await modal(`${head}${extraTop}<div class="hint" style="font-weight:700">${TYPE_NAME[q.type]}</div>${questionView(q, img)}<div class="err" id="am"></div>`,
-    [{ label: '정답 제출', value: 1, check: w => { if (st.ans === null || st.ans === undefined || String(st.ans).trim() === '') { $('#am', w).textContent = '답을 골라 주세요.'; return false; } return String(st.ans); } }],
-    { onOpen: w => { st = bindAnswer(w, q); } });
-  const ok = judge(q, ans);
+  const limit = Number(S.meta.qtime ?? 30) || 0; // 0이면 제한 없음
+  const empty = v => v === null || v === undefined || String(v).trim() === '';
+  let st, timer = null, timedOut = false;
+  const timerBox = limit ? `<div class="qtimer" id="qt"><div class="track"><div class="bar"></div></div><b>${limit}초</b></div>` : '';
+  const ans = await modal(`${timerBox}${head}${extraTop}<div class="hint" style="font-weight:700">${TYPE_NAME[q.type]}</div>${questionView(q, img)}<div class="err" id="am"></div>`,
+    [{ label: '정답 제출', value: 1, check: w => { if (empty(st.ans)) { $('#am', w).textContent = '답을 골라 주세요.'; return false; } return String(st.ans); } }],
+    {
+      onOpen: (w, close) => {
+        st = bindAnswer(w, q);
+        if (!limit) return;
+        // 남은 시간: 일시정지 중에는 줄지 않아요
+        let left = limit * 1000, last = performance.now(), lastSec = limit;
+        const box = $('#qt', w), bar = $('.bar', box), num = $('b', box);
+        timer = setInterval(() => {
+          const t = performance.now(), dt = t - last; last = t;
+          if (!w.isConnected) { clearInterval(timer); return; }
+          const paused = S.meta.phase !== 'playing';
+          box.classList.toggle('stop', paused);
+          if (paused) return;
+          left -= dt;
+          const sec = Math.max(0, Math.ceil(left / 1000));
+          bar.style.width = `${Math.max(0, left) / (limit * 10)}%`;
+          if (sec !== lastSec) { lastSec = sec; num.textContent = `${sec}초`; if (sec <= 5 && sec > 0) play('tick'); }
+          box.classList.toggle('warn', sec <= 5);
+          if (left <= 0) {
+            clearInterval(timer); timedOut = true; play('timeup');
+            close(empty(st.ans) ? null : String(st.ans));
+          }
+        }, 100);
+      },
+    });
+  clearInterval(timer);
+  const ok = ans !== null && judge(q, ans);
+  if (timedOut) toast(ans === null ? '시간이 다 됐어요! 틀린 것으로 해요.' : '시간이 다 돼서 골라 둔 답으로 냈어요.', 3000);
   await tx(`${base}/questions/${author}/${qid}`, cur => {
     if (cur === null) return cur;
     const lv = cur.level || 10;
@@ -534,6 +563,7 @@ async function solve(pick, head, extraTop = '') {
 }
 
 function shownAnswer(q, ans) {
+  if (ans === null || ans === undefined) return '시간 초과';
   if (q.type === 'mc') return `${Number(ans) + 1}번 ${(q.choices || [])[ans] || ''}`;
   return ans;
 }

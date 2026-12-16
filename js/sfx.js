@@ -71,6 +71,8 @@ const SOUNDS = {
   jackpot: t => { for (let k = 0; k < 8; k++) tone(1200 + k * 120, t + k * 0.06, 0.12, { type: 'square', vol: 0.06 }); notes([784, 1047, 1319], t + 0.5, 0.1, { type: 'triangle', vol: 0.2, dur: 0.4 }); },
   jail: t => { notes([392, 349, 311, 262], t, 0.14, { type: 'triangle', vol: 0.18, dur: 0.22 }); noise(t + 0.6, 0.2, { vol: 0.3, freq: 300 }); },
   world: t => { tone(300, t, 0.6, { type: 'sine', vol: 0.18, to: 1200 }); noise(t, 0.6, { vol: 0.12, freq: 3000, q: 0.5 }); },
+  tick: t => tone(1400, t, 0.05, { type: 'square', vol: 0.06 }),
+  timeup: t => { tone(880, t, 0.15, { type: 'square', vol: 0.09 }); tone(587, t + 0.16, 0.35, { type: 'square', vol: 0.09 }); },
   alarm: t => { for (let k = 0; k < 3; k++) tone(1046, t + k * 0.22, 0.14, { type: 'square', vol: 0.08 }); },
   news: t => notes([784, 1047], t, 0.1, { type: 'sine', vol: 0.15, dur: 0.3 }),
   pop: t => tone(600, t, 0.1, { type: 'sine', vol: 0.15, to: 1100 }),

@@ -231,3 +231,18 @@ table.list td{padding:8px 10px;border-top:1px solid #E3EAF0;font-weight:700;font
 @keyframes newsIn{0%{transform:translateY(30px);opacity:0}100%{transform:none;opacity:1}}
 .modal.col .modal-btns{flex-direction:column}
 @media (prefers-reduced-motion: reduce){.board .ship-bob{animation:none}}
+
+/* 교사: 시작 전 설정 */
+.setcol{display:flex;flex-direction:column;gap:6px}
+.setrow{display:flex;align-items:center;gap:8px}
+.setlbl{width:104px;font-weight:800;font-size:14px;color:var(--navy);text-align:right}
+
+/* 문제 풀기 제한 시간 */
+.qtimer{display:flex;align-items:center;gap:10px}
+.qtimer .track{flex:1;height:14px;border-radius:999px;background:#E9ECEF;border:2px solid var(--navy);overflow:hidden}
+.qtimer .bar{height:100%;width:100%;background:linear-gradient(#69DB7C,#2F9E44);border-radius:999px;transition:width .1s linear}
+.qtimer b{font-family:Jua;font-size:24px;min-width:52px;text-align:right;color:var(--navy)}
+.qtimer.warn .bar{background:linear-gradient(#FFA8A8,#E03131)}
+.qtimer.warn b{color:var(--red);animation:qpulse 1s ease-in-out infinite}
+.qtimer.stop .bar{background:#ADB5BD}
+@keyframes qpulse{50%{transform:scale(1.2)}}

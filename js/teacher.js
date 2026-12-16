@@ -71,14 +71,14 @@ const PHASE = { authoring: '출제 중', lobby: '대기실', playing: '게임 �
 
 function room(pin, code) {
   stopAll();
-  const S = { meta: {}, students: {}, questions: {}, game: {}, tab: 'students', dur: 20 };
+  const S = { meta: {}, students: {}, questions: {}, game: {}, tab: 'students', dur: 20, qt: 30 };
   const studentUrl = `${base()}?room=${code}`, tvUrl = `${base()}?tv=${code}`;
   app.innerHTML = `<div class="teacher">
     <div class="panel thead">
       <h1>문제의 마블</h1><span class="pill" style="background:#1D3557;color:#fff">방 ${code}</span>
       <span class="pill" id="phase"></span><span class="pill" id="timer" style="background:#FFF4C9;color:#6B4300"></span>
       <span class="pill" id="pot" style="background:#FFF4C9;color:#6B4300"></span>
-      <div class="grow"></div><div id="ctrl" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+      <div class="grow"></div><div id="ctrl" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"></div>
       <button class="btn small gray" id="back">방 목록</button>
     </div>
     <div id="help" class="panel hint" style="box-shadow:none;border:2px dashed #9FB3C8"></div>
@@ -109,23 +109,24 @@ function room(pin, code) {
   };
 
   const render = () => { renderHead(); renderTab(); };
-  unsub.push(listen(`rooms/${code}/meta`, v => { if (!v) return; S.meta = v; if (v.phase !== 'lobby' && v.duration !== undefined) S.dur = v.duration; render(); }));
+  unsub.push(listen(`rooms/${code}/meta`, v => { if (!v) return; S.meta = v; if (v.phase !== 'lobby' && v.duration !== undefined) S.dur = v.duration; if (v.phase !== 'lobby' && v.qtime !== undefined) S.qt = v.qtime; render(); }));
   unsub.push(listen(`rooms/${code}/students`, v => { S.students = v || {}; render(); }));
   unsub.push(listen(`rooms/${code}/questions`, v => { S.questions = v || {}; renderTab(); renderHead(); }));
   unsub.push(listen(`rooms/${code}/game`, v => { S.game = v || {}; renderHead(); if (S.tab !== 'questions') renderTab(); }));
   const tick = setInterval(() => renderTimer(), 500);
   unsub.push(() => clearInterval(tick));
 
+  function qtLabel(q) { q = q ?? 30; return q ? `문제 ${q}초` : '문제 시간 제한 없음'; }
   function qCount(sid) { return Object.keys(S.questions[sid] || {}).length; }
   function renderTimer() {
     const m = S.meta;
     let t = '';
     if (m.phase === 'playing' && m.endsAt) {
       const left = m.endsAt - serverNow();
-      t = `${fmtTime(left)} 남음 · ${m.duration}분 게임`;
+      t = `${fmtTime(left)} 남음 · ${m.duration}분 게임 · ${qtLabel(m.qtime)}`;
       if (left <= 0) endGame();
     } else if (m.phase === 'paused' && m.remaining) t = `${fmtTime(m.remaining)} 남음 (멈춤)`;
-    else if (m.phase === 'playing') t = '시간 제한 없음';
+    else if (m.phase === 'playing') t = `시간 제한 없음 · ${qtLabel(m.qtime)}`;
     $('#timer').textContent = t; $('#timer').classList.toggle('hidden', !t);
   }
   function renderHead() {
@@ -143,9 +144,10 @@ function room(pin, code) {
         : lacking.length ? `모든 학생이 문제를 ${MIN_Q}개 이상 내야 대기실을 열 수 있어요. 아직: ${lacking.map(esc).join(', ')}`
           : `모두 ${MIN_Q}문제 이상 냈어요. 게임판을 만들면 학생들이 섬 이름을 지어요. (지금 ${n}명)`;
     } else if (ph === 'lobby') {
-      c = `<div class="timesel" id="tsel">${[10, 15, 20, 0].map(d => `<button data-d="${d}" class="${S.dur === d ? 'on' : ''}">${d ? d + '분' : '제한 없음'}</button>`).join('')}</div>
+      c = `<div class="setcol"><div class="setrow"><span class="setlbl">게임 시간</span><div class="timesel" id="tsel">${[10, 15, 20, 0].map(d => `<button data-d="${d}" class="${S.dur === d ? 'on' : ''}">${d ? d + '분' : '제한 없음'}</button>`).join('')}</div></div>
+        <div class="setrow"><span class="setlbl">문제 풀기 시간</span><div class="timesel" id="qsel">${[10, 20, 30, 40, 0].map(d => `<button data-q="${d}" class="${S.qt === d ? 'on' : ''}">${d ? d + '초' : '제한 없음'}</button>`).join('')}</div></div></div>
         <button class="btn" id="startG">게임 시작</button><button class="btn small ghost" id="toAuth">출제 단계로</button>`;
-      help = '게임 시간을 고르고 시작해요. 시간이 다 되면 자동으로 끝나고, 그 전에 게임 종료를 눌러도 돼요. 섬 이름을 안 지은 학생은 기본 이름 \'섬\'이 붙어요.';
+      help = '게임 시간과 문제 풀기 시간을 고르고 시작해요. 게임 시간이 다 되면 자동으로 끝나고, 그 전에 게임 종료를 눌러도 돼요. 문제 풀기 시간이 지나면 골라 둔 답(써 둔 답)이 있으면 그 답으로 내고, 없으면 틀린 것으로 해요. 섬 이름을 안 지은 학생은 기본 이름 \'섬\'이 붙어요.';
     } else if (ph === 'playing') {
       c = `<button class="btn yellow" id="pause">일시정지</button><button class="btn red" id="end">게임 종료</button>`;
       help = '일시정지를 누르면 주사위, 열려 있는 문제 창, 남은 시간이 모두 멈춰요.';
@@ -160,6 +162,7 @@ function room(pin, code) {
     $('#toLobby') && ($('#toLobby').onclick = buildBoard);
     $('#toAuth') && ($('#toAuth').onclick = () => patch(`rooms/${code}/meta`, { phase: 'authoring' }));
     $$('#tsel button').forEach(b => b.onclick = () => { S.dur = Number(b.dataset.d); renderHead(); });
+    $$('#qsel button').forEach(b => b.onclick = () => { S.qt = Number(b.dataset.q); renderHead(); });
     $('#startG') && ($('#startG').onclick = startGame);
     $('#pause') && ($('#pause').onclick = () => patch(`rooms/${code}/meta`, { phase: 'paused', remaining: S.meta.endsAt ? Math.max(0, S.meta.endsAt - serverNow()) : 0 }));
     $('#resume') && ($('#resume').onclick = () => patch(`rooms/${code}/meta`, { phase: 'playing', endsAt: S.meta.remaining ? serverNow() + S.meta.remaining : 0 }));
@@ -289,7 +292,7 @@ function room(pin, code) {
     for (const sid of Object.keys(S.students)) players[sid] = { cash: START_CASH, pos: 0, rolls: 0, coupons: 0, escapes: 0, jail: 0, world: false, answered: 0, correct: 0 };
     await patch(`rooms/${code}/game`, { players, pot: 0, news: null, notices: null });
     const d = S.dur;
-    await patch(`rooms/${code}/meta`, { phase: 'playing', duration: d, endsAt: d ? serverNow() + d * 60000 : 0, remaining: null, started: Date.now() });
+    await patch(`rooms/${code}/meta`, { phase: 'playing', duration: d, qtime: S.qt, endsAt: d ? serverNow() + d * 60000 : 0, remaining: null, started: Date.now() });
   }
   async function endGame() {
     await tx(`rooms/${code}/meta/phase`, ph => (ph === 'playing' || ph === 'paused') ? 'ended' : (ph === null ? null : undefined));
