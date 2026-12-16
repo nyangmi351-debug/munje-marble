@@ -31,7 +31,11 @@ function hsl2hex(h, s, l) {
 export const COLORS = Array.from({ length: MAX_STUDENTS }, (_, i) => hsl2hex((i * 0.38196) % 1, 0.78, i % 2 ? 0.40 : 0.47));
 COLORS[0] = '#FF6B35';
 
-export const norm = s => String(s ?? '').replace(/\s+/g, '').toLowerCase();
+// 채점용 글자 다듬기: 띄어쓰기·대소문자·전각 글자·보이지 않는 글자·쉼표·앞뒤 문장부호는 무시해요
+const EDGE = /^[.!?~'"‘’“”·。、]+|[.!?~'"‘’“”·。、]+$/g;
+export const norm = s => String(s ?? '').normalize('NFKC').replace(/[​-‍⁠﻿]/g, '')
+  .replace(/\s+/g, '').replace(/,/g, '').replace(EDGE, '').toLowerCase();
+const SEP = /[\/／]/;
 
 // 빈칸형: "물은 0도에서 [얼음]이 된다." → 정답 '얼음'
 export function blankParts(sentence) {
@@ -40,22 +44,45 @@ export function blankParts(sentence) {
   return { before: m[1], answer: m[2], after: m[3] };
 }
 
+// 인정되는 정답 목록 (원래 글자). / 로 나눈 것 + 나누기 전 전체(예: 1/2 같은 답)
+function rawAnswers(q) {
+  const src = q.type === 'blank' ? [blankParts(q.sentence)?.answer || '', String(q.alts || '')] : [String(q.answers || '')];
+  const parts = [];
+  for (const r of src) for (const p of r.split(SEP)) if (p.trim()) parts.push(p.trim());
+  return { parts, whole: src.map(r => r.trim()).filter(Boolean) };
+}
+export function answerList(q) {
+  const { parts, whole } = rawAnswers(q);
+  return [...new Set([...parts, ...whole].map(norm).filter(Boolean))];
+}
+
 export function judge(q, ans) {
-  if (!q) return false;
-  if (q.type === 'ox') return ans === q.ox;
-  if (q.type === 'mc') return Number(ans) === Number(q.correct);
-  const list = q.type === 'blank'
-    ? [blankParts(q.sentence)?.answer || '', ...String(q.alts || '').split('/')]
-    : String(q.answers || '').split('/');
+  if (!q || ans === null || ans === undefined) return false;
+  if (q.type === 'ox') return String(ans).trim().toUpperCase() === q.ox;
+  if (q.type === 'mc') return String(ans) !== '' && Number(ans) === Number(q.correct);
   const a = norm(ans);
-  return a.length > 0 && list.map(norm).filter(Boolean).includes(a);
+  if (!a.length) return false;
+  if (answerList(q).includes(a)) return true;
+  // 숫자 답: 정답에 숫자가 하나만 있으면 단위·글자는 빼고 숫자만 같아도 정답 (27.5cm ↔ 27.5, 30.8 ↔ 30.8개)
+  const got = oneNumber(a);
+  if (got === null) return false;
+  const { parts, whole } = rawAnswers(q);
+  return [...parts, ...whole].some(r => { const n = oneNumber(norm(r)); return n !== null && Math.abs(n - got) < 1e-9; });
+}
+
+// 글 속에 숫자가 딱 하나 있으면 그 값을, 없거나 둘 이상이면 null
+export function oneNumber(t) {
+  const m = String(t).replace(/[−–]/g, '-').match(/-?\d+(?:\.\d+)?/g);
+  if (!m || m.length !== 1) return null;
+  const v = Number(m[0]);
+  return Number.isFinite(v) ? v : null;
 }
 
 export function answerText(q) {
   if (q.type === 'ox') return q.ox;
   if (q.type === 'mc') return `${Number(q.correct) + 1}번 ${(q.choices || [])[q.correct] || ''}`;
-  if (q.type === 'blank') return blankParts(q.sentence)?.answer || '';
-  return String(q.answers || '').split('/')[0];
+  const { parts } = rawAnswers(q);
+  return [...new Set(parts)].join(' / ');
 }
 
 export const TYPE_NAME = { ox: 'OX 퀴즈', short: '단답형', blank: '빈칸 채우기', mc: '4지 선택형' };

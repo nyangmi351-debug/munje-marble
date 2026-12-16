@@ -5,7 +5,7 @@ import * as A from './art.js';
 import { Board, cellInfo } from './board.js';
 import { COLORS, MIN_Q, MAX_Q, MAX_STUDENTS, TYPE_NAME, answerText, judge, toll, acqPrice, BUILD, BUILD_NAME, ISLAND_PRICE,
   LAP, LAP_NO_ISLAND, DONATE, FLOOR, PROTECT_ROLLS, PAUSE_MS, GOLD_CARDS, blankParts } from './rules.js';
-import { questionForm, questionView, bindAnswer } from './qform.js';
+import { questionForm, questionView, bindAnswer, previewQuestion, shownAnswer } from './qform.js';
 import { makeFlag } from './image.js';
 import { showDice, roll } from './dice.js';
 import { ranking } from './stats.js';
@@ -133,12 +133,17 @@ function authorScreen() {
       return `<div class="qcard"><div class="grow"><span class="badge">${TYPE_NAME[q.type]}</span>${q.img ? ' <span class="badge">사진</span>' : ''}
         <div class="jua" style="font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(q.type === 'blank' ? q.sentence : q.text)}</div>
         <div class="ok">정답: ${esc(answerText(q))}</div></div>
+        <button class="btn small blue" data-p="${id}" style="padding:6px 10px;font-size:15px;flex:none">미리보기</button>
         <button class="iconbtn" data-e="${id}" aria-label="고치기"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1D3557" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg></button>
         <button class="iconbtn" data-d="${id}" aria-label="지우기"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1D3557" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button></div>`;
     }).join('') || '<p class="hint">왼쪽에서 첫 문제를 만들어 보세요.</p>';
     $$('[data-d]').forEach(b => b.onclick = async () => {
       const ok = await modal('<h2>이 문제를 지울까요?</h2>', [{ label: '취소', value: false, kind: 'ghost' }, { label: '지우기', value: true, kind: 'red' }]);
       if (ok) { await del(`${base}/questions/${sid}/${b.dataset.d}`); await del(`${base}/qimages/${b.dataset.d}`); }
+    });
+    $$('[data-p]').forEach(b => b.onclick = async () => {
+      const id = b.dataset.p, q = S.myQ[id];
+      previewQuestion(q, q.img ? await read(`${base}/qimages/${id}`) : null);
     });
     $$('[data-e]').forEach(b => b.onclick = async () => {
       const id = b.dataset.e, q = S.myQ[id];
@@ -219,6 +224,7 @@ function lobbyScreen() {
 /* ───────── 게임 화면 ───────── */
 const AUTO_ROLL = 10000; // 이 시간 안에 안 굴리면 자동으로 굴려요 (ms)
 let autoLeft = null, autoLast = 0, autoSec = 0;
+let gen = 0; // 게임 화면을 새로 열 때마다 1씩 늘어요 (지난 게임의 차례가 남지 않게)
 let board, busy = false, warned = false, lastNoticeKey = '', lastCash = null, lastPot = null;
 const G = () => S.game || {};
 const ME = () => (G().players || {})[sid] || {};
@@ -228,6 +234,7 @@ const josa = (w, a, b) => { const c = String(w).charCodeAt(String(w).length - 1)
 const myIslands = () => Object.entries(G().islands || {}).filter(([, i]) => i && i.owner === sid).map(([k, i]) => [Number(k), i]);
 
 function gameScreen() {
+  gen++; busy = false;
   const st = stageShell();
   st.innerHTML = `<svg class="board" id="board"></svg>
     <div class="hud hud-me"><div id="meship"></div><div><div class="small" id="mename"></div><div class="big" id="mecash"></div></div></div>
@@ -368,6 +375,7 @@ const news = t => add(`${base}/game/news`, { t, ts: Date.now() });
 async function turn() {
   if (!canRoll()) return;
   busy = true; refreshRoll();
+  const g = gen;
   try {
     const me = ME();
     if (me.world) { await worldMove(); return; }
@@ -380,14 +388,14 @@ async function turn() {
     chip(`${a} + ${b} = ${a + b}칸 이동`);
     await moveSteps(a + b);
     await land(ME().pos);
-  } catch (e) { console.error(e); toast('잠깐 문제가 생겼어요. 다시 굴려 주세요.'); }
-  finally { busy = false; drawGame(); }
+  } catch (e) { if (g === gen && e.message !== 'stale') { console.error(e); toast('잠깐 문제가 생겼어요. 다시 굴려 주세요.'); } }
+  finally { if (g === gen) { busy = false; drawGame(); } }
 }
 function chip(t) { const c = $('#movechip'); c.textContent = t; c.classList.remove('hidden'); }
 
 async function moveSteps(n, speed = 170) {
-  const C = cells().length; let pos = ME().pos || 0, passed = false;
-  for (let k = 1; k <= n; k++) { pos = (pos + 1) % C; if (pos === 0) passed = true; board.shipAt(pos, S.me.color); play('step', 30); await sleep(speed); }
+  const C = cells().length, g = gen; let pos = ME().pos || 0, passed = false;
+  for (let k = 1; k <= n; k++) { pos = (pos + 1) % C; if (pos === 0) passed = true; board.shipAt(pos, S.me.color); play('step', 30); await sleep(speed); if (g !== gen) throw new Error('stale'); }
   if (n > 0) { board.bump(pos); play('land'); await sleep(250); }
   await put(P('pos'), pos);
   if (passed) await lapBonus();
@@ -578,11 +586,6 @@ async function solve(pick, head, extraTop = '') {
   return ok;
 }
 
-function shownAnswer(q, ans) {
-  if (ans === null || ans === undefined) return '시간 초과';
-  if (q.type === 'mc') return `${Number(ans) + 1}번 ${(q.choices || [])[ans] || ''}`;
-  return ans;
-}
 
 async function questionLand(i, isl) {
   const owner = isl.owner, bld = isl.bld || 0, iname = isl.name || '섬';

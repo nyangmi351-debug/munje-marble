@@ -1,7 +1,7 @@
 import { listen, put, patch, read, del, tx, serverNow } from './db.js';
 import { $, $$, esc, modal, toast, won, fmtTime } from './ui.js';
 import { buildCells, START_CASH, MIN_Q, TYPE_NAME, answerText, BUILD_NAME, COLORS } from './rules.js';
-import { questionForm } from './qform.js';
+import { questionForm, previewQuestion } from './qform.js';
 import { ranking } from './stats.js';
 import { setIslandName } from './names.js';
 
@@ -155,8 +155,8 @@ function room(pin, code) {
       c = `<button class="btn" id="resume">다시 진행</button><button class="btn red" id="end">게임 종료</button>`;
       help = '지금 게임이 멈춰 있어요.';
     } else if (ph === 'ended') {
-      c = `<button class="btn" id="dlRes">결과 메모장 저장</button><button class="btn blue" id="replay">다시 하기</button>`;
-      help = '다시 하기: 같은 방, 같은 문제로 돈과 섬만 처음으로 돌려 대기실로 가요. 문제 레벨과 정답률도 처음으로 돌아가요.';
+      c = `<button class="btn" id="dlRes">결과 메모장 저장</button><button class="btn blue" id="replay">다시 하기</button><button class="btn yellow" id="toAuthEnd">문제 출제 단계로</button>`;
+      help = '다시 하기: 같은 문제로 돈과 섬만 처음으로 돌려 바로 대기실로 가요. 문제 출제 단계로: 학생들이 문제를 고치거나 더 내고, 지난 게임에 없던 학생도 새로 들어올 수 있어요. 둘 다 문제는 그대로 남고, 문제 레벨과 정답률은 처음으로 돌아가요. 결과가 필요하면 먼저 결과 메모장 저장을 눌러 주세요.';
     }
     $('#ctrl').innerHTML = c; $('#help').textContent = help;
     $('#toLobby') && ($('#toLobby').onclick = buildBoard);
@@ -171,6 +171,7 @@ function room(pin, code) {
       if (ok) endGame();
     });
     $('#replay') && ($('#replay').onclick = resetGame);
+    $('#toAuthEnd') && ($('#toAuthEnd').onclick = backToAuthoring);
     $('#dlRes') && ($('#dlRes').onclick = downloadResult);
     // 탭
     const tabs = [['students', `학생 ${n}명`], ['questions', `문제 ${Object.values(S.questions).reduce((a, q) => a + Object.keys(q || {}).length, 0)}개`]];
@@ -207,11 +208,16 @@ function room(pin, code) {
         return `<div class="qcard"><div class="grow"><div><span class="badge">${TYPE_NAME[q.type]}</span> <span class="hint">${esc(S.students[sid]?.nick || '(나간 학생)')} · 레벨 ${q.level || 10}${tries ? ` · 정답률 ${Math.round((q.right || 0) / tries * 100)}% (${tries}번)` : ''}${q.img ? ' · 사진 있음' : ''}</span></div>
           <div class="jua" style="font-size:17px">${esc(t)}</div><div class="ok">정답: ${esc(answerText(q))}</div></div>
           ${q.img ? `<button class="btn small ghost" data-img="${qid}">사진</button>` : ''}
-          <button class="btn small ghost" data-edit="${sid}/${qid}">고치기</button><button class="btn small red" data-del="${sid}/${qid}">지우기</button></div>`;
+          <button class="btn small blue" data-pv="${sid}/${qid}">미리보기</button><button class="btn small ghost" data-edit="${sid}/${qid}">고치기</button><button class="btn small red" data-del="${sid}/${qid}">지우기</button></div>`;
       }).join('')}</div>` : '<p class="hint">아직 문제가 없어요.</p>';
       $$('[data-img]').forEach(b => b.onclick = async () => {
         const url = await read(`rooms/${code}/qimages/${b.dataset.img}`);
         modal(url ? `<img class="qimg" src="${url}" alt="문제 사진">` : '<p>사진이 없어요.</p>', [{ label: '닫기', value: 0, kind: 'ghost' }], { host: document.body });
+      });
+      $$('[data-pv]').forEach(b => b.onclick = async () => {
+        const [sid, qid] = b.dataset.pv.split('/');
+        const q = S.questions[sid][qid];
+        previewQuestion(q, q.img ? await read(`rooms/${code}/qimages/${qid}`) : null);
       });
       $$('[data-del]').forEach(b => b.onclick = async () => {
         const [sid, qid] = b.dataset.del.split('/');
@@ -297,6 +303,21 @@ function room(pin, code) {
   async function endGame() {
     await tx(`rooms/${code}/meta/phase`, ph => (ph === 'playing' || ph === 'paused') ? 'ended' : (ph === null ? null : undefined));
   }
+  // 문제 레벨·정답 기록을 처음으로 (문제 자체는 그대로)
+  function questionReset(up) {
+    for (const [sid, qs] of Object.entries(S.questions)) for (const qid of Object.keys(qs || {})) {
+      up[`questions/${sid}/${qid}/level`] = 10; up[`questions/${sid}/${qid}/right`] = 0; up[`questions/${sid}/${qid}/wrong`] = 0;
+    }
+    return up;
+  }
+  // 게임이 끝난 뒤 문제 출제 단계로: 게임 기록만 지우고 문제·학생·깃발은 남겨요
+  async function backToAuthoring() {
+    const ok = await modal('<h2>문제 출제 단계로 갈까요?</h2><p>이번 게임의 돈, 섬, 순위는 지워지고 학생들이 낸 문제와 깃발은 그대로 남아요. 학생들은 문제를 고치거나 더 낼 수 있고, 새 학생도 들어올 수 있어요. 다 되면 <b>게임판 만들고 대기실 열기</b>를 눌러요.</p>',
+      [{ label: '취소', value: false, kind: 'ghost' }, { label: '출제 단계로', value: true, kind: 'blue' }], { host: document.body });
+    if (!ok) return;
+    await patch(`rooms/${code}`, questionReset({ game: null, names: null }));
+    await patch(`rooms/${code}/meta`, { phase: 'authoring', endsAt: 0, remaining: null });
+  }
   async function resetGame() {
     const ok = await modal('<h2>다시 할까요?</h2><p>같은 문제로 돈과 섬을 처음으로 돌리고 대기실로 가요.</p>', [{ label: '취소', value: false, kind: 'ghost' }, { label: '다시 하기', value: true, kind: 'blue' }], { host: document.body });
     if (!ok) return;
@@ -304,10 +325,7 @@ function room(pin, code) {
     for (const [i, s] of Object.entries(S.game.islands || {})) if (s) islands[i] = s.orig ? { owner: s.orig, author: s.orig, orig: s.orig, bld: 0, name: s.name || null } : { bld: 0 };
     const names = {};
     for (const [i, s] of Object.entries(islands)) if (s.name && s.name !== '섬') names[s.name] = Number(i);
-    const up = { 'game/islands': islands, 'game/players': null, 'game/pot': 0, 'game/news': null, 'game/notices': null, names };
-    for (const [sid, qs] of Object.entries(S.questions)) for (const qid of Object.keys(qs || {})) {
-      up[`questions/${sid}/${qid}/level`] = 10; up[`questions/${sid}/${qid}/right`] = 0; up[`questions/${sid}/${qid}/wrong`] = 0;
-    }
+    const up = questionReset({ 'game/islands': islands, 'game/players': null, 'game/pot': 0, 'game/news': null, 'game/notices': null, names });
     await patch(`rooms/${code}`, up);
     await patch(`rooms/${code}/meta`, { phase: 'lobby', endsAt: 0, remaining: null });
   }

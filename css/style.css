@@ -250,3 +250,6 @@ table.list td{padding:8px 10px;border-top:1px solid #E3EAF0;font-weight:700;font
 /* 자동 굴리기 남은 초 */
 .rollbtn .autosec{display:inline-block;min-width:40px;margin-left:8px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.85);color:var(--navy);font-size:22px;vertical-align:middle}
 .rollbtn.autowarn .autosec{background:#fff;color:var(--red);animation:qpulse .5s ease-in-out infinite}
+
+/* 문제 미리보기 */
+.pvbadge{align-self:flex-start;padding:6px 14px;border-radius:999px;background:#E7F5FF;border:2px solid #1971C2;color:#1864AB;font-weight:800;font-size:15px}
